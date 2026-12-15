@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프라시아 전기 결사 랭킹</title>
+<style>
+:root{--bg:#f6f4ef;--panel:#fff;--ink:#1d2430;--sub:#6a7280;--line:#dcd8cf;--accent:#7a2e2e;--up:#c0392b;--down:#2c6fb7;--hl:#f1e9e0}
+@media (prefers-color-scheme:dark){:root{--bg:#16181d;--panel:#1e2128;--ink:#e8e6e1;--sub:#9aa1ad;--line:#343944;--accent:#e0a3a3;--up:#ef7b6e;--down:#7fb2ea;--hl:#2a2428}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard","Noto Sans KR","Malgun Gothic",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:28px 16px 56px}
+h1{font-size:26px;margin:0 0 4px}
+.meta{color:var(--sub);font-size:13px;margin-bottom:16px}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 14px;min-width:130px}
+.stat b{display:block;font-size:20px}.stat span{color:var(--sub);font-size:12px}
+.controls{display:grid;grid-template-columns:2fr repeat(3,1fr) auto;gap:8px;margin-bottom:12px}
+@media(max-width:760px){.controls{grid-template-columns:1fr 1fr}.controls input{grid-column:1/3}}
+input,select,button{padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit}
+button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+.wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+table{width:100%;border-collapse:collapse;min-width:680px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:600;color:var(--sub);font-size:13px;background:var(--panel)}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--hl)}
+td.g{font-weight:700;color:var(--accent)}
+.num{text-align:right}
+.up{color:var(--up)}.down{color:var(--down)}.same{color:var(--sub)}
+.pager{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:14px;color:var(--sub)}
+.msg{padding:24px;color:var(--sub)}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);max-width:460px;width:92%}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dl{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;margin:12px 0}dt{color:var(--sub)}dd{margin:0}
+</style>
+</head>
+<body>
+<main>
+<h1>프라시아 전기 결사 랭킹</h1>
+<div class="meta" id="meta">불러오는 중…</div>
+<div class="stats">
+ <div class="stat"><b id="sCount">-</b><span>집계 결사</span></div>
+ <div class="stat"><b id="sServers">-</b><span>활성 서버</span></div>
+ <div class="stat"><b id="sTop">-</b><span>현재 1위</span></div>
+</div>
+<div class="controls">
+ <input id="q" type="search" placeholder="결사명, 결사장, 서버명으로 검색" aria-label="검색">
+ <select id="server" aria-label="서버"><option value="">전체 서버</option></select>
+ <select id="minMem" aria-label="최소 인원">
+  <option value="0">인원 전체</option><option value="5">5명 이상</option><option value="10">10명 이상</option><option value="20">20명 이상</option><option value="30">30명 이상</option>
+ </select>
+ <select id="sort" aria-label="정렬">
+  <option value="total">통합 순위순</option><option value="level">결사 레벨 높은순</option><option value="members">인원 많은순</option><option value="change">순위 상승순</option>
+ </select>
+ <select id="size" aria-label="페이지당"><option>50</option><option>100</option><option>200</option></select>
+</div>
+<div class="wrap"><table>
+<thead><tr><th>변동</th><th class="num">순위</th><th>결사</th><th class="num">결사 레벨</th><th class="num">인원</th><th>서버</th><th class="num">서버 내</th><th class="num">거점</th></tr></thead>
+<tbody id="rows"></tbody></table>
+<div id="empty" class="msg" hidden>조건에 맞는 결사가 없습니다. 검색어나 필터를 바꿔 보세요.</div></div>
+<div class="pager"><button id="prev">이전</button><span id="page"></span><button id="next">다음</button></div>
+</main>
+<dialog id="dlg"><h2 id="dName" style="margin:0"></h2><dl id="dBody"></dl><button id="close">닫기</button></dialog>
+<script>
+const $=id=>document.getElementById(id);
+let all=[],view=[],page=1;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function chg(c){return c>0?`<span class="up">▲${c}</span>`:c<0?`<span class="down">▼${-c}</span>`:`<span class="same">-</span>`}
+function apply(){
+  const q=$("q").value.trim().toLowerCase(),sv=$("server").value,mm=+$("minMem").value,so=$("sort").value;
+  view=all.filter(g=>(!sv||g.server===sv)&&g.members>=mm&&(!q||(g.name+" "+g.master+" "+g.server).toLowerCase().includes(q)));
+  const by={total:(a,b)=>a.total-b.total,level:(a,b)=>b.level-a.level||b.members-a.members,members:(a,b)=>b.members-a.members,change:(a,b)=>b.change-a.change||a.total-b.total};
+  view.sort(by[so]);page=1;draw();
+}
+function draw(){
+  const size=+$("size").value,pages=Math.max(1,Math.ceil(view.length/size));
+  page=Math.min(page,pages);
+  const slice=view.slice((page-1)*size,page*size);
+  $("rows").innerHTML=slice.map(g=>`<tr data-i="${g.id}"><td>${chg(g.change)}</td><td class="num">${g.total}</td><td class="g">${esc(g.name)}</td><td class="num">${g.level}</td><td class="num">${g.members}/${g.max}</td><td>${esc(g.server)}</td><td class="num">${g.rank}</td><td class="num">${g.territories.length}</td></tr>`).join("");
+  $("empty").hidden=view.length>0;
+  $("page").textContent=`${page} / ${pages} (${view.length}개)`;
+  $("prev").disabled=page<=1;$("next").disabled=page>=pages;
+}
+$("rows").addEventListener("click",e=>{
+  const tr=e.target.closest("tr");if(!tr)return;
+  const g=all[+tr.dataset.i];
+  $("dName").textContent=g.name;
+  $("dBody").innerHTML=`<dt>서버</dt><dd>${esc(g.server)} (서버 내 ${g.rank}위)</dd><dt>결사장</dt><dd>${esc(g.master)}</dd><dt>결사 레벨</dt><dd>${g.level}</dd><dt>인원</dt><dd>${g.members}/${g.max}</dd><dt>보유 거점</dt><dd>${g.territories.length?g.territories.map(esc).join("<br>"):"없음"}</dd>`;
+  $("dlg").showModal();
+});
+$("close").onclick=()=>$("dlg").close();
+["q","server","minMem","sort"].forEach(id=>$(id).addEventListener("input",apply));
+$("size").addEventListener("input",()=>{page=1;draw()});
+$("prev").onclick=()=>{page--;draw()};$("next").onclick=()=>{page++;draw()};
+async function load(){
+  try{
+    const r=await fetch("data.json?t="+Date.now());if(!r.ok)throw 0;
+    const d=await r.json();
+    all=d.guilds.slice().sort((a,b)=>b.level-a.level||b.members-a.members).map((g,i)=>({...g,total:i+1}));
+    all.forEach((g,i)=>g.id=i);
+    const sel=$("server"),cur=sel.value;
+    sel.innerHTML='<option value="">전체 서버</option>'+d.servers.map(s=>`<option>${esc(s)}</option>`).join("");sel.value=cur;
+    $("sCount").textContent=all.length.toLocaleString();$("sServers").textContent=d.servers.length;
+    $("sTop").textContent=all[0]?`${all[0].name} (${all[0].server})`:"-";
+    $("meta").textContent="마지막 갱신 "+new Date(d.updated_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})+" (KST) · 이 화면은 10분마다 새로고침";
+    apply();
+  }catch(e){$("meta").textContent="데이터를 불러오지 못했습니다. 웹에 올려서 열었는지, data.json이 같은 폴더에 있는지 확인하세요."}
+}
+load();setInterval(load,600000);
+</script>
+</body>
+</html>
